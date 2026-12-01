@@ -1,0 +1,136 @@
+#!/usr/bin/env pwsh
+
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$Interface
+)
+
+
+function Welcome-Banner {
+
+    $Yellow = "e[33m"
+    $Normal = "e[0m"
+
+    Write-Host "$Yellow"
+
+    Write-Host "tt------------------------------------"
+    Write-Host "tt|             iw-dump              |"
+    Write-Host "tt------------------------------------"
+    Write-Host "tt|       PowerShell Edition         |"
+    Write-Host "tt------------------------------------"
+
+    Write-Host "$Normal"
+}
+
+
+function Dump-Networks {
+
+    param(
+        [string]$Interface
+    )
+
+    Write-Host "[+] Scanning Wi-Fi networks..." -ForegroundColor Yellow
+
+   #need root
+    $RawOutput = & sudo iw dev $Interface scan 2>&1
+
+    $ExitCode = $LASTEXITCODE
+
+    if ($ExitCode -ne 0) {
+        Write-Host "[!] Scan failed!" -ForegroundColor Red
+        $RawOutput | Write-Host
+        return
+    }
+
+    
+    $Networks = @()
+    $Current = $null
+
+    foreach ($LineObject in $RawOutput) {
+
+        $Line = [string]$LineObject
+
+        
+        if ($Line -match '^BSS\s+([0-9A-Fa-f:]{17})') {
+
+            if ($null -ne $Current) {
+                $Networks += $Current
+            }
+
+            $Current = [PSCustomObject]@{
+                BSSID     = $Matches[1]
+                SSID      = ""
+                Channel   = ""
+                Frequency = ""
+                Signal    = ""
+                Auth      = ""
+                WPS       = "Unknown"
+            }
+        }
+
+        if ($null -eq $Current) {
+            continue
+        }
+
+        #     Extract SSID
+        if ($Line -match '^\s*SSID:\s*(.*)$') {
+            $Current.SSID = $Matches[1].Trim()
+        }
+
+        #     Extract Channel
+        if ($Line -match 'primary channel:\s*(.*)$') {
+            $Current.Channel = $Matches[1].Trim()
+        }
+
+        #     Extract Frequency
+        if ($Line -match '^\s*freq:\s*(.*)$') {
+            $Current.Frequency = $Matches[1].Trim()
+        }
+
+        #     Extract Signal
+        if ($Line -match '^\s*signal:\s*(.*)$') {
+            $Current.Signal = $Matches[1].Trim()
+        }
+
+        #     Extract Authentication
+        if ($Line -match 'Authentication suites:\s*(.*)$') {
+            $Current.Auth = $Matches[1].Trim()
+        }
+
+        if ($Line -match '^\s*WPS:') {
+            $Current.WPS = "Available"
+        }
+    }
+
+   
+    if ($null -ne $Current) {
+        $Networks += $Current
+    }
+
+   
+    if ($Networks.Count -gt 0) {
+
+        Write-Host "[+] Found $($Networks.Count) networks!" -ForegroundColor Green
+
+        $Networks | Format-Table `
+            BSSID,
+            SSID,
+            Channel,
+            Frequency,
+            Signal,
+            Auth,
+            WPS -AutoSize
+
+    }
+    else {
+
+        Write-Host "[!] No networks found!" -ForegroundColor Red
+
+    }
+}
+
+
+
+Welcome-Banner
+
+Dump-Networks -Interface $Interface
